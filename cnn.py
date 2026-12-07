@@ -2,11 +2,13 @@ import argparse
 import numpy as np
 import torch
 from torch import nn
-import torch.nn.functional as F
 from torch.utils.data import DataLoader, random_split
 import torchvision
 import torchvision.transforms as transforms
 import matplotlib.pyplot as plt
+import csv
+import os
+import datetime
 
 
 class CNN(nn.Module):
@@ -19,54 +21,82 @@ class CNN(nn.Module):
             nn.Conv2d(32, 32, kernel_size=3, padding=1),
             nn.BatchNorm2d(32),
             nn.ReLU(),
-            nn.MaxPool2d(2),
+            nn.MaxPool2d(2, 2),
             nn.Conv2d(32, 64, kernel_size=3, padding=1),
             nn.BatchNorm2d(64),
             nn.ReLU(),
-            nn.MaxPool2d(2),
+            nn.MaxPool2d(2, 2),
             nn.Conv2d(64, 128, kernel_size=3, padding=1),
             nn.BatchNorm2d(128),
             nn.ReLU(),
-            nn.MaxPool2d(2),
+            nn.MaxPool2d(2, 2),
+            nn.AdaptiveAvgPool2d((1, 1)),
             nn.Flatten(),
-            nn.Linear(128 * 4 * 4, 256),
-            nn.ReLU(inplace=True),
-            nn.Dropout(0.3),
-            nn.Linear(256, num_classes),
+            nn.ReLU(),
+            nn.Dropout(0.2),
+            nn.Linear(128, num_classes),
         )
 
     def forward(self, x):
         return self.cnn_stack(x)
 
 
-def prep_data(batch_size):
-    train_transform = transforms.Compose(
-        [
-            transforms.ToTensor(),
-        ]
-    )
-    test_transform = transforms.Compose(
-        [
-            transforms.ToTensor(),
-        ]
-    )
+def prep_data(dataset, batch_size):
+    if dataset == "cifar10":
+        train_transform = transforms.Compose(
+            [
+                transforms.ToTensor(),
+            ]
+        )
+        test_transform = transforms.Compose(
+            [
+                transforms.ToTensor(),
+            ]
+        )
+        dataset = torchvision.datasets.CIFAR10(
+            root="./cifar10", train=True, download=True, transform=train_transform
+        )
+        train_size = int(0.8 * len(dataset))
+        val_size = len(dataset) - train_size
 
-    dataset = torchvision.datasets.CIFAR10(
-        root="./cifar10", train=True, download=True, transform=train_transform
-    )
-    train_size = int(0.8 * len(dataset))
-    val_size = len(dataset) - train_size
+        train_dataset, val_dataset = random_split(dataset, [train_size, val_size])
 
-    train_dataset, val_dataset = random_split(dataset, [train_size, val_size])
+        test_dataset = torchvision.datasets.CIFAR10(
+            root="./cifar10", train=False, download=True, transform=test_transform
+        )
+        train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
+        val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
+        test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
 
-    test_dataset = torchvision.datasets.CIFAR10(
-        root="./cifar10", train=False, download=True, transform=test_transform
-    )
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
-    test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
+        return train_loader, val_loader, test_loader
 
-    return train_loader, val_loader, test_loader
+    elif dataset == "imagenette":
+        train_transform = transforms.Compose(
+            [
+                transforms.Resize((128, 128)),
+                transforms.ToTensor(),
+            ]
+        )
+        test_transform = transforms.Compose(
+            [
+                transforms.Resize((128, 128)),
+                transforms.ToTensor(),
+            ]
+        )
+
+        train_dataset = torchvision.datasets.ImageFolder(
+            "./imagenette2-320/train", transform=train_transform
+        )
+        val_full = torchvision.datasets.ImageFolder(
+            "./imagenette2-320/val", transform=test_transform
+        )
+        val_dataset, test_dataset = random_split(val_full, [0.5, 0.5])
+
+        train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
+        val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False)
+        test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
+
+        return train_loader, val_loader, test_loader
 
 
 def train_model(model, optimiser, loss_fn, train_loader, val_loader, epochs, device):
@@ -119,19 +149,26 @@ def main():
     print("Device: ", device)
 
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--dataset", type=str, choices=["cifar10", "imagenette"], default="cifar10"
+    )
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch_size", type=int, default=64)
-    parser.add_argument("--learning_rate", type=int, default=1e-3)
+    parser.add_argument("--learning_rate", type=float, default=1e-3)
+    parser.add_argument("--weight_decay", type=float, default=1e-4)
     parser.add_argument("--seed", type=int, default=42)
     opt = parser.parse_args()
 
     torch.manual_seed(opt.seed)
     np.random.seed(opt.seed)
 
-    train_loader, val_loader, test_loader = prep_data(opt.batch_size)
+    train_loader, val_loader, test_loader = prep_data(opt.dataset, opt.batch_size)
 
     model = CNN().to(device)
-    optimiser = torch.optim.Adam(model.parameters(), lr=opt.learning_rate)
+    print(f"Total parameters: {sum(p.numel() for p in model.parameters()):,}")
+    optimiser = torch.optim.Adam(
+        model.parameters(), lr=opt.learning_rate, weight_decay=opt.weight_decay
+    )
     loss_fn = nn.CrossEntropyLoss()
 
     history = train_model(
@@ -157,7 +194,27 @@ def main():
     print(f"\nTest loss: {test_loss:.4f}")
     print(f"Test accuracy: {test_accuracy:.2f}%")
 
-    # Plot training history
+    row = {
+        "timestamp": datetime.datetime.now(),
+        "dataset": opt.dataset,
+        "epochs": opt.epochs,
+        "batch_size": opt.batch_size,
+        "learning_rate": opt.learning_rate,
+        "weight_decay": opt.weight_decay,
+        "seed": opt.seed,
+        "test_loss": round(test_loss, 4),
+        "test_accuracy": round(test_accuracy, 4),
+    }
+
+    file_exists = os.path.isfile("results.csv")
+
+    with open("results.csv", "a", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=row.keys())
+        if not file_exists or os.path.getsize("results.csv") == 0:
+            writer.writeheader()
+        writer.writerow(row)
+    print("results saved")
+
     plt.plot(history["accuracy"])
     plt.plot(history["val_accuracy"])
     plt.title("Model Accuracy")
@@ -166,7 +223,6 @@ def main():
     plt.legend(["Train", "Validation"], loc="upper left")
     plt.show()
 
-    # Plot loss history
     plt.plot(history["loss"])
     plt.plot(history["val_loss"])
     plt.title("Model Loss")
