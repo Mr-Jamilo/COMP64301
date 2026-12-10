@@ -215,21 +215,21 @@ def main():
         writer.writerow(row)
     print("results saved")
 
-    plt.plot(history["accuracy"])
-    plt.plot(history["val_accuracy"])
-    plt.title("Model Accuracy")
-    plt.ylabel("Accuracy")
-    plt.xlabel("Epoch")
-    plt.legend(["Train", "Validation"], loc="upper left")
-    plt.show()
-
-    plt.plot(history["loss"])
-    plt.plot(history["val_loss"])
-    plt.title("Model Loss")
-    plt.ylabel("Loss")
-    plt.xlabel("Epoch")
-    plt.legend(["Train", "Validation"], loc="upper left")
-    plt.show()
+    # plt.plot(history["accuracy"])
+    # plt.plot(history["val_accuracy"])
+    # plt.title("Model Accuracy")
+    # plt.ylabel("Accuracy")
+    # plt.xlabel("Epoch")
+    # plt.legend(["Train", "Validation"], loc="upper left")
+    # plt.show()
+    #
+    # plt.plot(history["loss"])
+    # plt.plot(history["val_loss"])
+    # plt.title("Model Loss")
+    # plt.ylabel("Loss")
+    # plt.xlabel("Epoch")
+    # plt.legend(["Train", "Validation"], loc="upper left")
+    # plt.show()
 
 
 if __name__ == "__main__":
